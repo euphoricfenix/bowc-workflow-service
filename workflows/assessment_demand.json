@@ -1,0 +1,29 @@
+{
+  "name": "assessment_demand",
+  "initial_stage": "SCRUTINY",
+  "stages": [
+    "SCRUTINY",
+    "NOTICE_ISSUED",
+    "REPLY_RECEIVED",
+    "HEARING_HELD",
+    "FINDINGS_RECORDED",
+    "ORDER_DRAFTED",
+    "BOARD_APPROVED",
+    "SERVED",
+    "DEMAND_RAISED",
+    "OVERDUE"
+  ],
+  "terminal_stages": ["OVERDUE"],
+  "actions": [
+    {"name": "issue_notice", "from_stage": "SCRUTINY", "to_stage": "NOTICE_ISSUED", "required_fields": []},
+    {"name": "record_reply", "from_stage": "NOTICE_ISSUED", "to_stage": "REPLY_RECEIVED", "required_fields": []},
+    {"name": "hold_hearing", "from_stage": "REPLY_RECEIVED", "to_stage": "HEARING_HELD", "required_fields": []},
+    {"name": "record_findings", "from_stage": "HEARING_HELD", "to_stage": "FINDINGS_RECORDED", "required_fields": []},
+    {"name": "draft_order", "from_stage": "FINDINGS_RECORDED", "to_stage": "ORDER_DRAFTED", "required_fields": []},
+    {"name": "approve_order", "from_stage": "ORDER_DRAFTED", "to_stage": "BOARD_APPROVED", "required_fields": []},
+    {"name": "serve_order", "from_stage": "ORDER_DRAFTED", "to_stage": "SERVED", "required_fields": []},
+    {"name": "serve_order", "from_stage": "BOARD_APPROVED", "to_stage": "SERVED", "required_fields": []},
+    {"name": "raise_demand", "from_stage": "SERVED", "to_stage": "DEMAND_RAISED", "required_fields": []},
+    {"name": "mark_overdue", "from_stage": "DEMAND_RAISED", "to_stage": "OVERDUE", "required_fields": []}
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "name": "cess_return_filing",
+  "initial_stage": "DRAFT",
+  "stages": ["DRAFT", "COMPUTED", "DECLARED", "IN_SCRUTINY"],
+  "terminal_stages": ["IN_SCRUTINY"],
+  "actions": [
+    {
+      "name": "compute",
+      "from_stage": "DRAFT",
+      "to_stage": "COMPUTED",
+      "required_fields": [
+        {"name": "project_id", "type": "str"},
+        {"name": "expenditure", "type": "number"}
+      ]
+    },
+    {
+      "name": "declare",
+      "from_stage": "COMPUTED",
+      "to_stage": "DECLARED",
+      "required_fields": [
+        {"name": "declarant_name", "type": "str"}
+      ]
+    },
+    {
+      "name": "submit_for_scrutiny",
+      "from_stage": "DECLARED",
+      "to_stage": "IN_SCRUTINY",
+      "required_fields": []
+    }
+  ]
+}

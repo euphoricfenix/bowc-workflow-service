@@ -1,0 +1,32 @@
+{
+  "name": "project_profiling",
+  "initial_stage": "DRAFT",
+  "stages": ["DRAFT", "PROFILED"],
+  "terminal_stages": ["PROFILED"],
+  "actions": [
+    {
+      "name": "submit",
+      "from_stage": "DRAFT",
+      "to_stage": "PROFILED",
+      "required_fields": [
+        {"name": "work_category", "type": "str"},
+        {"name": "ownership_type", "type": "str"},
+        {"name": "owner_name", "type": "str"},
+        {"name": "pan_or_gstin", "type": "str"},
+        {"name": "location", "type": "str"},
+        {"name": "plot_area_sqft", "type": "number"},
+        {"name": "built_up_area_sqft", "type": "number"},
+        {"name": "num_floors", "type": "number"},
+        {"name": "estimated_cost", "type": "number"},
+        {"name": "plan_approval_ref", "type": "str"},
+        {"name": "start_date", "type": "str"}
+      ]
+    },
+    {
+      "name": "request_correction",
+      "from_stage": "DRAFT",
+      "to_stage": "DRAFT",
+      "required_fields": []
+    }
+  ]
+}
