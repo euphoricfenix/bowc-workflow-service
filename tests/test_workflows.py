@@ -16,13 +16,19 @@ PROFILING_PAYLOAD = {
     "estimated_cost": 5000000,
     "plan_approval_ref": "PA-1",
     "start_date": "2026-01-01",
+    "undertaking_accepted": True,
 }
 
 
 def _profile_a_project() -> str:
+    """Walks the full maker-checker path: employer submits, assessing officer approves."""
     instance = client.post("/instances", json={"workflow_name": "project_profiling"}).json()
+    client.post(
+        f"/instances/{instance['id']}/actions",
+        json={"action": "submit", "payload": PROFILING_PAYLOAD, "actor": "employer"},
+    )
     profiled = client.post(
-        f"/instances/{instance['id']}/actions", json={"action": "submit", "payload": PROFILING_PAYLOAD}
+        f"/instances/{instance['id']}/actions", json={"action": "approve", "actor": "assessing_officer"}
     ).json()
     return profiled["payload"]["project_id"]
 
@@ -40,7 +46,7 @@ def test_get_workflow_detail():
     assert defn["initial_stage"] == "DRAFT"
     assert defn["terminal_stages"] == ["PROFILED"]
     submit = next(a for a in defn["actions"] if a["name"] == "submit")
-    assert len(submit["required_fields"]) == 11
+    assert len(submit["required_fields"]) == 12  # 11 project fields + the undertaking
 
 
 def test_get_workflow_detail_unknown_404():
@@ -84,24 +90,62 @@ def test_profiling_rejects_incomplete_submit():
     assert "work_category" not in last["payload"]["errors"]
 
 
-def test_profiling_rejects_wrong_type_then_succeeds():
+def test_profiling_rejects_wrong_type_and_missing_undertaking():
     instance = client.post("/instances", json={"workflow_name": "project_profiling"}).json()
-    bad_payload = {**PROFILING_PAYLOAD, "estimated_cost": "five million"}
+    bad_payload = {**PROFILING_PAYLOAD, "estimated_cost": "five million", "undertaking_accepted": False}
     rejected = client.post(
         f"/instances/{instance['id']}/actions", json={"action": "submit", "payload": bad_payload}
     ).json()
     assert rejected["status"] == "needs_correction"
-    assert rejected["history"][-1]["payload"]["errors"]["estimated_cost"] == "expected number"
+    errors = rejected["history"][-1]["payload"]["errors"]
+    assert errors["estimated_cost"] == "expected number"
+    assert errors["undertaking_accepted"] == "must be true"
+
+
+def test_profiling_maker_checker_approve_path():
+    instance = client.post("/instances", json={"workflow_name": "project_profiling"}).json()
+
+    submitted = client.post(
+        f"/instances/{instance['id']}/actions",
+        json={"action": "submit", "payload": PROFILING_PAYLOAD, "actor": "employer"},
+    ).json()
+    assert submitted["current_stage"] == "SUBMITTED"
+    assert submitted["status"] == "active"
+    assert set(submitted["legal_actions"]) == {"approve", "reject"}
+    assert "project_id" not in submitted["payload"]  # not generated until the checker signs off
 
     profiled = client.post(
-        f"/instances/{instance['id']}/actions", json={"action": "submit", "payload": PROFILING_PAYLOAD}
+        f"/instances/{instance['id']}/actions", json={"action": "approve", "actor": "assessing_officer"}
     ).json()
     assert profiled["current_stage"] == "PROFILED"
     assert profiled["status"] == "completed"
     assert profiled["legal_actions"] == []
     assert profiled["payload"]["project_id"].startswith("BCP-")
-    # history: create, request_correction, submit
-    assert [h["action_name"] for h in profiled["history"]] == ["create", "request_correction", "submit"]
+    assert [h["action_name"] for h in profiled["history"]] == ["create", "submit", "approve"]
+    assert profiled["history"][-1]["actor"] == "assessing_officer"
+
+
+def test_profiling_maker_checker_reject_path():
+    instance = client.post("/instances", json={"workflow_name": "project_profiling"}).json()
+    client.post(
+        f"/instances/{instance['id']}/actions",
+        json={"action": "submit", "payload": PROFILING_PAYLOAD, "actor": "employer"},
+    )
+
+    rejected = client.post(
+        f"/instances/{instance['id']}/actions",
+        json={"action": "reject", "payload": {"remarks": "plan approval ref invalid"}, "actor": "assessing_officer"},
+    ).json()
+    assert rejected["current_stage"] == "DRAFT"
+    assert rejected["status"] == "active"  # checker rejection, not a validation failure -> not needs_correction
+    assert rejected["history"][-1]["payload"]["remarks"] == "plan approval ref invalid"
+
+    # maker can resubmit after a checker rejection
+    resubmitted = client.post(
+        f"/instances/{instance['id']}/actions",
+        json={"action": "submit", "payload": PROFILING_PAYLOAD, "actor": "employer"},
+    ).json()
+    assert resubmitted["current_stage"] == "SUBMITTED"
 
 
 # --- cess return filing -----------------------------------------------------------------

@@ -15,7 +15,8 @@ return filing, site inspection, assessment & demand, recovery, appeals, etc.) is
 a separate demo frontend. This service is the backend piece that will eventually run all of
 those workflows. This first pass proves the engine works end-to-end on three of them:
 
-- **Project Profiling** — register a construction project, validate it, assign it an ID.
+- **Project Profiling** — maker-checker: an employer submits a project registration, an
+  assessing officer approves (generating the project ID/report) or rejects it back.
 - **Cess Return Filing** — an employer's return: compute the cess, declare it, send it to scrutiny.
 - **Assessment & Demand** — an assessing officer's case: notice → hearing → findings → order → demand.
 
@@ -66,25 +67,44 @@ schema: two tables, two indexes).
 - An action is only legal from the `from_stage` it's declared under. The same action `name`
   can appear twice with different `from_stage`s (see `assessment_demand.json`'s `serve_order`,
   which runs from either `ORDER_DRAFTED` or `BOARD_APPROVED` — Board approval is optional).
-- `required_fields` is a flat, shallow presence/type check (`str` or `number`). It's only
-  actually enforced where a hook consults it — see below.
+- `required_fields` is a flat, shallow presence/type check (`str`, `number`, or `bool`). It's
+  only actually enforced where a hook consults it — see below.
 
 ### Hooks: where the real logic lives
 
-The generic engine doesn't know anything about cess rates or project IDs. Three small hook
-functions in `app/hooks.py` do:
+The generic engine doesn't know anything about cess rates or project IDs. A handful of small
+hook functions in `app/hooks.py` do:
 
 | Hook | Workflow / action | What it does |
 |---|---|---|
-| `validate_profiling_submit` | `project_profiling` / `submit` | checks all 11 required fields; on failure, raises a rejection that redirects to `request_correction` instead of returning a bare error |
-| `assign_project_id` | `project_profiling` / `submit` | assigns `BCP-<year>-<id>` on success |
+| `validate_profiling_submit` | `project_profiling` / `submit` | checks all 12 required fields (11 project fields + the undertaking); on failure, raises a rejection that redirects to `request_correction` instead of returning a bare error |
+| `merge_payload` | `project_profiling` / `submit` | carries the maker's submitted data onto the instance (no report yet — that's the checker's job) |
+| `generate_profiling_report` | `project_profiling` / `approve` | the checker's sign-off: assigns `BCP-<year>-<id>` and this is what actually produces the project record |
 | `lock_cess` | `cess_return_filing` / `compute` | computes `(expenditure - exclusions) * 1%` |
 | `generate_arn` | `cess_return_filing` / `declare` | assigns an ARN |
 
 A rejection is itself a tracked transition, not an HTTP error: submitting an incomplete
 Project Profiling form returns `200`, the instance stays in `DRAFT`, `status` becomes
 `needs_correction`, and the history gets a `request_correction` row listing exactly which
-fields were missing or the wrong type.
+fields were missing, the wrong type, or (for `undertaking_accepted`) not accepted.
+
+### Project Profiling is maker-checker
+
+Per the SoW: the employer (maker) fills the form and gives an explicit undertaking that the
+information is correct; the project record is only generated once an assessing officer
+(checker) signs off.
+
+```
+DRAFT --submit (employer)--> SUBMITTED --approve (assessing officer)--> PROFILED
+  ^                              |
+  |__________ reject (assessing officer) ___________|
+```
+
+`submit`'s `required_fields` includes `undertaking_accepted` (`type: "bool"`, must be
+literally `true`) alongside the 11 project fields. `approve` is where `project_id` actually
+gets assigned — not at `submit` — matching "report will be generated once the checker
+validates/signs off." `reject` sends it back to `DRAFT` for the employer to fix and resubmit;
+any `remarks` the checker sends land in that history row.
 
 ## Setup
 
@@ -124,20 +144,26 @@ Open `http://localhost:8000/docs` for interactive Swagger UI.
 ### Walking a workflow end to end (curl)
 
 ```bash
-# 1. Profile a project
+# 1. Employer (maker) registers a project
 curl -s -X POST localhost:8000/instances -H 'content-type: application/json' \
   -d '{"workflow_name":"project_profiling"}'
 # -> {"id": 1, "current_stage": "DRAFT", ...}
 
 curl -s -X POST localhost:8000/instances/1/actions -H 'content-type: application/json' -d '{
+  "actor": "employer",
   "action": "submit",
   "payload": {
     "work_category": "residential", "ownership_type": "individual", "owner_name": "X",
     "pan_or_gstin": "ABCDE1234F", "location": "Patna", "plot_area_sqft": 1000,
     "built_up_area_sqft": 800, "num_floors": 2, "estimated_cost": 5000000,
-    "plan_approval_ref": "PA-1", "start_date": "2026-01-01"
+    "plan_approval_ref": "PA-1", "start_date": "2026-01-01", "undertaking_accepted": true
   }
 }'
+# -> current_stage: "SUBMITTED", legal_actions: ["approve", "reject"]
+
+# 1b. Assessing officer (checker) signs off
+curl -s -X POST localhost:8000/instances/1/actions -H 'content-type: application/json' \
+  -d '{"actor":"assessing_officer","action":"approve"}'
 # -> current_stage: "PROFILED", payload.project_id: "BCP-2026-000001"
 
 # 2. File a cess return against that project
@@ -184,10 +210,12 @@ pytest tests/ -v
 
 `tests/conftest.py` truncates both tables before every test, so the suite is repeatable
 without manual cleanup. Coverage: workflow-definition endpoints, 404s on unknown
-workflows/instances, Project Profiling's reject-then-succeed path (missing fields, wrong
-types), Cess Return Filing end to end (including the exclusions calculation), Assessment &
-Demand on both the direct-serve and Board-approval paths, and illegal-transition handling
-(`409` + `legal_actions`, including on an already-completed instance).
+workflows/instances, Project Profiling's reject-on-missing-fields/wrong-types/missing-
+undertaking path plus both maker-checker branches (checker approves → `PROFILED`, checker
+rejects → back to `DRAFT` with remarks, then resubmit), Cess Return Filing end to end
+(including the exclusions calculation), Assessment & Demand on both the direct-serve and
+Board-approval paths, and illegal-transition handling (`409` + `legal_actions`, including on
+an already-completed instance).
 
 A real Postgres is required for tests too — the `payload` columns are `JSONB`, which SQLite
 doesn't support, so there's no in-memory fallback.

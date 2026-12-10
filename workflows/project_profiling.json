@@ -1,13 +1,13 @@
 {
   "name": "project_profiling",
   "initial_stage": "DRAFT",
-  "stages": ["DRAFT", "PROFILED"],
+  "stages": ["DRAFT", "SUBMITTED", "PROFILED"],
   "terminal_stages": ["PROFILED"],
   "actions": [
     {
       "name": "submit",
       "from_stage": "DRAFT",
-      "to_stage": "PROFILED",
+      "to_stage": "SUBMITTED",
       "required_fields": [
         {"name": "work_category", "type": "str"},
         {"name": "ownership_type", "type": "str"},
@@ -19,12 +19,25 @@
         {"name": "num_floors", "type": "number"},
         {"name": "estimated_cost", "type": "number"},
         {"name": "plan_approval_ref", "type": "str"},
-        {"name": "start_date", "type": "str"}
+        {"name": "start_date", "type": "str"},
+        {"name": "undertaking_accepted", "type": "bool"}
       ]
     },
     {
       "name": "request_correction",
       "from_stage": "DRAFT",
+      "to_stage": "DRAFT",
+      "required_fields": []
+    },
+    {
+      "name": "approve",
+      "from_stage": "SUBMITTED",
+      "to_stage": "PROFILED",
+      "required_fields": []
+    },
+    {
+      "name": "reject",
+      "from_stage": "SUBMITTED",
       "to_stage": "DRAFT",
       "required_fields": []
     }
